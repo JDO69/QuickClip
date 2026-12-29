@@ -1,0 +1,27 @@
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Build output
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+[xX]64/
+[Ww]in32/
+
+# Compiler and linker output
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.tlog/
+*.lastbuildstate
+*.idb
+*.ipch
+*.pch
+*.res
