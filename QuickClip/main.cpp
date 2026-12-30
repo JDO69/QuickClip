@@ -1,4 +1,4 @@
-#define WIN32_LEAN_AND_MEAN
+﻿#define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 // QuickClip v5: automatic text-context visibility with manual hotkey pinning.
 #include <windows.h>
@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include "resource.h"
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "UIAutomationCore.lib")
@@ -190,25 +191,46 @@ namespace {
     void SendShortcut(WORD key) {
         HWND target = g_lastTarget;
         if (!target || !IsWindow(target)) return;
+
         target = GetAncestor(target, GA_ROOT);
         if (!target || !IsWindow(target)) return;
 
-        // The toolbar/history window may have become active. Temporarily attach
-        // input queues so Windows permits focus to return to the previous app.
-        DWORD currentThread = GetCurrentThreadId();
-        DWORD targetThread = GetWindowThreadProcessId(target, nullptr);
-        bool attached = targetThread && targetThread != currentThread &&
-            AttachThreadInput(currentThread, targetThread, TRUE);
+        // Restore the application that was active before QuickClip was used.
+        // Attach input queues while changing foreground focus so the target
+        // application can receive the shortcut rather than the toolbar.
+        const DWORD currentThread = GetCurrentThreadId();
+        const DWORD targetThread = GetWindowThreadProcessId(target, nullptr);
+        const bool attached = targetThread && targetThread != currentThread &&
+            AttachThreadInput(currentThread, targetThread, TRUE) != FALSE;
+
         if (IsIconic(target)) ShowWindow(target, SW_RESTORE);
-        BringWindowToTop(target);
         SetForegroundWindow(target);
+
+        // Give Windows a moment to complete the foreground/focus transition.
+        // Without this, the letter key can occasionally arrive before Ctrl is
+        // interpreted in the restored application (for example, Notepad).
+        Sleep(40);
+
         INPUT input[4]{};
-        input[0].type = INPUT_KEYBOARD; input[0].ki.wVk = VK_CONTROL;
-        input[1].type = INPUT_KEYBOARD; input[1].ki.wVk = key;
-        input[2].type = INPUT_KEYBOARD; input[2].ki.wVk = key; input[2].ki.dwFlags = KEYEVENTF_KEYUP;
-        input[3].type = INPUT_KEYBOARD; input[3].ki.wVk = VK_CONTROL; input[3].ki.dwFlags = KEYEVENTF_KEYUP;
-        SendInput(4, input, sizeof(INPUT));
+        for (auto& event : input) event.type = INPUT_KEYBOARD;
+
+        input[0].ki.wVk = VK_LCONTROL;
+        input[1].ki.wVk = key;
+        input[2].ki.wVk = key;
+        input[2].ki.dwFlags = KEYEVENTF_KEYUP;
+        input[3].ki.wVk = VK_LCONTROL;
+        input[3].ki.dwFlags = KEYEVENTF_KEYUP;
+
+        // Send the modifier and key as one ordered input batch.
+        const UINT sent = SendInput(4, input, sizeof(INPUT));
+
         if (attached) AttachThreadInput(currentThread, targetThread, FALSE);
+
+        // If Windows rejected the input batch, do not leave Ctrl logically held.
+        if (sent != 4) {
+            keybd_event(key, 0, KEYEVENTF_KEYUP, 0);
+            keybd_event(VK_LCONTROL, 0, KEYEVENTF_KEYUP, 0);
+        }
     }
 
     void SaveWindowPosition() {
@@ -577,29 +599,26 @@ namespace {
     bool FocusIsTextContext(bool requireSelection, POINT point) {
         if (!g_automation) return false;
 
-        if (requireSelection) {
-            // Check both the element under the mouse and the focused element.
-            // Chromium-based browsers may expose the selected range on a parent
-            // Document element, so walk up the UIA control tree as well.
-            IUIAutomationElement* underPointer = nullptr;
-            if (SUCCEEDED(g_automation->ElementFromPoint(point, &underPointer)) && underPointer) {
-                const bool selected = HasSelectedTextAtElementOrParent(underPointer);
-                underPointer->Release();
-                if (selected) return true;
-            }
+        // Only show the toolbar when actual text is selected.
+        // Ordinary clicks inside editable fields must not trigger it.
+        if (!requireSelection) return false;
 
-            IUIAutomationElement* focused = nullptr;
-            if (SUCCEEDED(g_automation->GetFocusedElement(&focused)) && focused) {
-                const bool selected = HasSelectedTextAtElementOrParent(focused);
-                focused->Release();
-                if (selected) return true;
-            }
-            return false;
+        // Check both the element under the mouse and the focused element.
+        IUIAutomationElement* underPointer = nullptr;
+        if (SUCCEEDED(g_automation->ElementFromPoint(point, &underPointer)) && underPointer) {
+            const bool selected = HasSelectedTextAtElementOrParent(underPointer);
+            underPointer->Release();
+            if (selected) return true;
         }
 
-        // A click should only trigger on a real editable control at the click
-        // location, not merely because the browser's page-level Document has focus.
-        return IsEditableTextElementAtPoint(point);
+        IUIAutomationElement* focused = nullptr;
+        if (SUCCEEDED(g_automation->GetFocusedElement(&focused)) && focused) {
+            const bool selected = HasSelectedTextAtElementOrParent(focused);
+            focused->Release();
+            if (selected) return true;
+        }
+
+        return false;
     }
 
     void ShowToolbarNearCursor(POINT cursor) {
@@ -702,7 +721,7 @@ namespace {
     void AddTrayIcon() {
         g_tray.cbSize = sizeof(g_tray); g_tray.hWnd = g_main; g_tray.uID = kTrayId;
         g_tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP; g_tray.uCallbackMessage = WM_TRAY;
-        g_tray.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        g_tray.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_QUICKCLIP));
         wcscpy_s(g_tray.szTip, L"QuickClip"); Shell_NotifyIconW(NIM_ADD, &g_tray);
     }
 
@@ -900,6 +919,10 @@ namespace {
         WNDCLASSEXW wc{ sizeof(wc) }; wc.lpfnWndProc = proc; wc.hInstance = instance;
         wc.lpszClassName = name; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         wc.hbrBackground = brush; wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
+        wc.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_QUICKCLIP),
+            IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED));
+        wc.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_QUICKCLIP),
+            IMAGE_ICON, 16, 16, LR_SHARED));
         return RegisterClassExW(&wc) != 0;
     }
 }
