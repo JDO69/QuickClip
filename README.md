@@ -20,13 +20,13 @@ QuickClip is a lightweight floating clipboard utility for Windows. It provides q
 
 |Floating Toolbar|Clipboard History|
 |:-:|:-:|
-|!\[QuickClip dark toolbar](screenshots/toolbar-dark.webp)|!\[QuickClip dark history](screenshots/history-dark.webp)|
+|!\[QuickClip dark toolbar](Screenshots/toolbar-dark.webp)|!\[QuickClip dark history](Screenshots/history-dark.webp)|
 
 ### Light Theme
 
 |Floating Toolbar|Clipboard History|
 |:-:|:-:|
-|!\[QuickClip light toolbar](screenshots/toolbar-light.webp)|!\[QuickClip light history](screenshots/history-light.webp)|
+|!\[QuickClip light toolbar](Screenshots/toolbar-light.webp)|!\[QuickClip light history](Screenshots/history-light.webp)|
 
 
 
